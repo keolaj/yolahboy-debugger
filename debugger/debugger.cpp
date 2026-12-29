@@ -818,8 +818,12 @@ int debugger_run(char* rom_path, char* bootrom_path) {
 		if (emu.should_run) {
 			if (step(&emu) < 0) emu.should_run = false; // if step returns negative the operation failed to execute
 			if (emu.apu.buffer_full) {
-				while (SDL_GetAudioStreamAvailable(stream) != 0);
-				SDL_PutAudioStreamData(stream, get_buffer(&emu.apu), emu.apu.buffer_size * 2 * sizeof(float));
+				const int chunk_bytes = emu.apu.buffer_size * 2 * (int)sizeof(float);
+				const int max_queued_bytes = chunk_bytes * 4;
+				while (SDL_GetAudioStreamAvailable(stream) > max_queued_bytes) {
+					SDL_Delay(1);
+				}
+				SDL_PutAudioStreamData(stream, get_buffer(&emu.apu), chunk_bytes);
 			}
 		}
 
