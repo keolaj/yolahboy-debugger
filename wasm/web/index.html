@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>YolahBoy Debugger (WASM)</title>
+	<link rel="stylesheet" href="./debugger.css" />
+</head>
+<body>
+	<div class="app-frame">
+		<header class="window-chrome">
+			<div class="window-title">
+				<span class="window-dot"></span>
+				<span>YolahBoy Debugger</span>
+			</div>
+			<div class="window-meta">
+				<span id="top-status">WASM Initializing…</span>
+				<label class="imgui-btn" for="rom-input">Open ROM…</label>
+				<input id="rom-input" type="file" accept=".gb,.gbc,.bin" />
+			</div>
+		</header>
+
+		<div class="workspace">
+			<!-- Top-Left: DEBUGGER -->
+			<section class="panel panel-debugger">
+				<div class="panel-header"><span class="tri">▼</span>DEBUGGER</div>
+				<div class="panel-body">
+					<div class="btn-row">
+						<button id="btn-run" disabled>RUN</button>
+						<button id="btn-pause" disabled>PAUSE</button>
+						<button id="btn-reset" disabled>RESET</button>
+						<button id="btn-step" disabled>STEP</button>
+					</div>
+					<div class="regs-grid">
+						<div><span class="reg-label">AF: </span><span id="reg-af">0000</span></div>
+						<div><span class="reg-label">BC: </span><span id="reg-bc">0000</span></div>
+						<div><span class="reg-label">DE: </span><span id="reg-de">0000</span></div>
+						<div><span class="reg-label">HL: </span><span id="reg-hl">0000</span></div>
+						<div><span class="reg-label">SP: </span><span id="reg-sp">0000</span></div>
+						<div><span class="reg-label">PC: </span><span id="reg-pc">0000</span></div>
+						<div><span class="reg-label">ROM BANK: </span><span id="reg-rom-bank">0001</span></div>
+						<div><span class="reg-label">RAM BANK: </span><span id="reg-ram-bank">0000</span></div>
+						<div><span class="reg-label">DIV: </span><span id="reg-div">00</span></div>
+						<div><span class="reg-label">CLOCK: </span><span id="reg-clock">0000</span></div>
+						<div class="full"><span class="reg-label">FPS: </span><span id="reg-fps">0.00</span></div>
+					</div>
+					<div class="flags-bar">
+						<span class="flag-pill" id="flag-z">Z</span>
+						<span class="flag-pill" id="flag-n">N</span>
+						<span class="flag-pill" id="flag-h">H</span>
+						<span class="flag-pill" id="flag-c">C</span>
+						<span class="flag-pill" id="flag-ime">IME</span>
+						<span class="flag-pill" id="flag-halt">HALT</span>
+					</div>
+				</div>
+			</section>
+
+			<!-- Top-Middle: SCREEN -->
+			<section class="panel panel-screen">
+				<div class="panel-header" id="screen-header"><span class="tri">▼</span>SCREEN</div>
+				<div class="screen-wrap" id="drop-zone">
+					<canvas id="gb-screen" width="160" height="144"></canvas>
+					<div class="drop-overlay" id="overlay">
+						<div>Drop a <strong>.gb</strong> ROM here</div>
+						<p>Supports ROM ONLY, MBC1, and MBC3 + RTC + Battery</p>
+						<label class="imgui-btn" for="rom-input">Choose ROM</label>
+					</div>
+				</div>
+			</section>
+
+			<!-- Top-Right-Middle: TILES -->
+			<section class="panel panel-tiles">
+				<div class="panel-header"><span class="tri">▼</span>TILES</div>
+				<div class="tiles-wrap">
+					<canvas id="tiles-canvas" width="128" height="192"></canvas>
+					<div class="tiles-caption">VRAM 0x8000–0x97FF<br />384 Tiles (BGP)</div>
+				</div>
+			</section>
+
+			<!-- Right Column: INSTRUCTIONS -->
+			<section class="panel panel-instructions">
+				<div class="panel-header">
+					<span><span class="tri">▼</span>INSTRUCTIONS</span>
+					<button id="btn-clear-bp" style="padding: 1px 5px; font-size: 10px;" title="Clear all breakpoints">CLR BP</button>
+				</div>
+				<div class="inst-list" id="inst-list"></div>
+				<div class="inst-footer">
+					<input id="goto-inst-input" type="text" maxlength="4" placeholder="0100" />
+					<button id="btn-goto-inst">GOTO</button>
+					<button id="btn-follow-pc" title="Jump back to current PC">PC</button>
+				</div>
+			</section>
+
+			<!-- Bottom-Left Tabbed Panel -->
+			<section class="panel panel-tabs">
+				<div class="tab-bar" role="tablist">
+					<button class="tab-btn active" data-tab="ram">RAM</button>
+					<button class="tab-btn" data-tab="log">LOG</button>
+					<button class="tab-btn" data-tab="cartridge">CARTRIDGE</button>
+					<button class="tab-btn" data-tab="gpu">GPU</button>
+					<button class="tab-btn" data-tab="settings">SETTINGS</button>
+					<button class="tab-btn" data-tab="controls">CONTROLS</button>
+				</div>
+
+				<!-- RAM Tab -->
+				<div class="tab-pane active" id="tab-ram">
+					<div class="ram-scroll" id="ram-scroll">
+						<div class="ram-spacer" id="ram-spacer">
+							<div class="ram-viewport" id="ram-viewport"></div>
+						</div>
+					</div>
+					<div class="ram-footer">
+						<span>Range 0000..FFFF</span>
+						<input id="ram-goto-input" type="text" maxlength="4" placeholder="0000" style="width: 56px;" />
+						<button id="btn-ram-goto">GOTO</button>
+						<button class="region-btn" data-ram="0000">ROM0</button>
+						<button class="region-btn" data-ram="4000">ROMX</button>
+						<button class="region-btn" data-ram="8000">VRAM</button>
+						<button class="region-btn" data-ram="A000">SRAM</button>
+						<button class="region-btn" data-ram="C000">WRAM</button>
+						<button class="region-btn" data-ram="FE00">OAM</button>
+						<button class="region-btn" data-ram="FF00">IO</button>
+						<button class="region-btn" data-ram="FF80">HRAM</button>
+					</div>
+				</div>
+
+				<!-- LOG Tab -->
+				<div class="tab-pane" id="tab-log">
+					<div class="log-output" id="log-output"></div>
+					<div class="log-toolbar">
+						<button id="btn-clear-log">Clear Log</button>
+					</div>
+				</div>
+
+				<!-- CARTRIDGE Tab -->
+				<div class="tab-pane" id="tab-cartridge">
+					<div class="cart-grid" id="cart-info">
+						<div class="cart-k">STATUS</div><div class="cart-v">No cartridge loaded</div>
+					</div>
+				</div>
+
+				<!-- GPU Tab -->
+				<div class="tab-pane" id="tab-gpu">
+					<div class="gpu-grid">
+						<div class="gpu-col">
+							<h3>LCD CONTROL (LCDC FF40)</h3>
+							<table class="gpu-table" id="gpu-lcdc-table"></table>
+						</div>
+						<div class="gpu-col">
+							<h3>LCD STATUS (STAT FF41)</h3>
+							<table class="gpu-table" id="gpu-stat-table"></table>
+						</div>
+						<div class="gpu-col">
+							<h3>GENERAL</h3>
+							<table class="gpu-table" id="gpu-gen-table"></table>
+						</div>
+					</div>
+				</div>
+
+				<!-- SETTINGS Tab -->
+				<div class="tab-pane" id="tab-settings">
+					<div class="settings-body">
+						<div class="settings-row">
+							<label class="field-label">ROM File</label>
+							<label class="imgui-btn" for="rom-input">Choose .gb ROM…</label>
+							<span id="settings-rom-name" style="color: var(--imgui-muted);">None loaded</span>
+						</div>
+						<div class="settings-row">
+							<label class="field-label">Bootrom (.bin)</label>
+							<label class="imgui-btn" for="bootrom-input">Load Bootrom…</label>
+							<input id="bootrom-input" type="file" accept=".bin,.gb" />
+							<button id="btn-clear-bootrom">Clear</button>
+							<span id="settings-bootrom-name" style="color: var(--imgui-muted);">Skipped (DMG defaults)</span>
+						</div>
+						<div class="settings-row">
+							<label class="field-label">Palette</label>
+							<select id="palette-select">
+								<option value="yolahboy">YolahBoy</option>
+								<option value="dmg">DMG Green</option>
+								<option value="pocket">Pocket</option>
+								<option value="bw">B&amp;W</option>
+							</select>
+						</div>
+						<div class="settings-row">
+							<label class="field-label">Audio</label>
+							<button id="btn-mute">Mute</button>
+							<input id="volume-slider" type="range" min="0" max="1" step="0.05" value="0.7" />
+							<span id="volume-label" style="color: var(--imgui-muted);">70%</span>
+						</div>
+						<div class="settings-row">
+							<label class="field-label">Battery Save</label>
+							<button id="btn-export-sav" disabled>Export .sav</button>
+							<label class="imgui-btn" for="sav-input">Import .sav</label>
+							<input id="sav-input" type="file" accept=".sav" />
+						</div>
+					</div>
+				</div>
+
+				<!-- CONTROLS Tab -->
+				<div class="tab-pane" id="tab-controls">
+					<div class="controls-body">
+						<div class="dpad">
+							<div></div>
+							<button data-btn="up">▲</button>
+							<div></div>
+							<button data-btn="left">◀</button>
+							<div></div>
+							<button data-btn="right">▶</button>
+							<div></div>
+							<button data-btn="down">▼</button>
+							<div></div>
+						</div>
+						<div class="meta-pad">
+							<div class="meta-btns">
+								<button data-btn="select">SELECT</button>
+								<button data-btn="start">START</button>
+							</div>
+							<div class="keymap-legend">
+								D-Pad: WASD / Arrows<br />
+								A: Z / J &middot; B: X / K<br />
+								Start: Enter / I &middot; Select: Shift / U<br />
+								Gamepad supported automatically
+							</div>
+						</div>
+						<div class="ab-pad">
+							<button data-btn="b">B</button>
+							<button data-btn="a">A</button>
+						</div>
+					</div>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<script type="module">
+		import { YolahBoyPlayer, CART_TYPES } from './yolahboy-player.js';
+
+		const hex2 = (n) => (n & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+		const hex4 = (n) => (n & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+
+		// DOM refs
+		const canvas = document.getElementById('gb-screen');
+		const tilesCanvas = document.getElementById('tiles-canvas');
+		const overlay = document.getElementById('overlay');
+		const dropZone = document.getElementById('drop-zone');
+		const screenHeader = document.getElementById('screen-header');
+		const topStatus = document.getElementById('top-status');
+		const romInput = document.getElementById('rom-input');
+		const bootromInput = document.getElementById('bootrom-input');
+		const savInput = document.getElementById('sav-input');
+
+		const btnRun = document.getElementById('btn-run');
+		const btnPause = document.getElementById('btn-pause');
+		const btnReset = document.getElementById('btn-reset');
+		const btnStep = document.getElementById('btn-step');
+		const btnClearBp = document.getElementById('btn-clear-bp');
+		const btnGotoInst = document.getElementById('btn-goto-inst');
+		const btnFollowPc = document.getElementById('btn-follow-pc');
+		const gotoInstInput = document.getElementById('goto-inst-input');
+		const instList = document.getElementById('inst-list');
+
+		const ramScroll = document.getElementById('ram-scroll');
+		const ramSpacer = document.getElementById('ram-spacer');
+		const ramViewport = document.getElementById('ram-viewport');
+		const ramGotoInput = document.getElementById('ram-goto-input');
+		const btnRamGoto = document.getElementById('btn-ram-goto');
+
+		const logOutput = document.getElementById('log-output');
+		const cartInfo = document.getElementById('cart-info');
+		const gpuLcdcTable = document.getElementById('gpu-lcdc-table');
+		const gpuStatTable = document.getElementById('gpu-stat-table');
+		const gpuGenTable = document.getElementById('gpu-gen-table');
+
+		const paletteSelect = document.getElementById('palette-select');
+		const btnMute = document.getElementById('btn-mute');
+		const volumeSlider = document.getElementById('volume-slider');
+		const volumeLabel = document.getElementById('volume-label');
+		const btnExportSav = document.getElementById('btn-export-sav');
+		const btnClearBootrom = document.getElementById('btn-clear-bootrom');
+		const settingsRomName = document.getElementById('settings-rom-name');
+		const settingsBootromName = document.getElementById('settings-bootrom-name');
+
+		// State
+		let activeTab = 'ram';
+		let romMeta = null;
+		let followPc = true;
+		let disasmAnchor = 0x0100;
+		let lastUiUpdate = 0;
+		let cachedMem = new Uint8Array(0x10000);
+
+		function addLog(msg) {
+			const now = new Date();
+			const ts = now.toTimeString().slice(0, 8);
+			logOutput.textContent += `[${ts}] ${msg}\n`;
+			logOutput.scrollTop = logOutput.scrollHeight;
+		}
+
+		// Virtualized RAM Hex Editor (4096 rows x 18px = 73,728px)
+		const RAM_ROW_H = 18;
+		const RAM_TOTAL_ROWS = 0x1000;
+		ramSpacer.style.height = `${RAM_TOTAL_ROWS * RAM_ROW_H}px`;
+
+		function renderRamViewport() {
+			if (activeTab !== 'ram') return;
+			const scrollTop = ramScroll.scrollTop;
+			const viewH = ramScroll.clientHeight || 220;
+			const startRow = Math.max(0, Math.floor(scrollTop / RAM_ROW_H) - 2);
+			const visibleRows = Math.ceil(viewH / RAM_ROW_H) + 5;
+			const endRow = Math.min(RAM_TOTAL_ROWS, startRow + visibleRows);
+
+			ramViewport.style.transform = `translateY(${startRow * RAM_ROW_H}px)`;
+			let html = '';
+			for (let r = startRow; r < endRow; r++) {
+				const base = r << 4;
+				let hexHtml = '';
+				let ascii = '';
+				for (let c = 0; c < 16; c++) {
+					const addr = base + c;
+					const b = cachedMem[addr];
+					const cls = b === 0 ? 'ram-byte zero' : 'ram-byte';
+					hexHtml += `<span class="${cls}" data-addr="${addr}">${hex2(b)}</span>`;
+					ascii += (b >= 32 && b <= 126) ? String.fromCharCode(b).replace(/&/g, '&amp;').replace(/</g, '&lt;') : '.';
+				}
+				html += `<div class="ram-row"><span class="ram-addr">${hex4(base)}:</span><span class="ram-hex">${hexHtml}</span><span class="ram-sep">|</span><span class="ram-ascii">${ascii}</span></div>`;
+			}
+			ramViewport.innerHTML = html;
+		}
+
+		ramScroll.addEventListener('scroll', renderRamViewport);
+
+		ramViewport.addEventListener('dblclick', (e) => {
+			const target = e.target.closest('.ram-byte');
+			if (!target || !player.romLoaded) return;
+			const addr = parseInt(target.dataset.addr, 10);
+			const cur = cachedMem[addr];
+			const valStr = prompt(`Write hex byte at 0x${hex4(addr)} (current 0x${hex2(cur)}):`, hex2(cur));
+			if (valStr === null) return;
+			const parsed = parseInt(valStr.trim(), 16);
+			if (!Number.isNaN(parsed)) {
+				player.writeMemory(addr, parsed & 0xFF);
+				addLog(`MEM WRITE 0x${hex4(addr)} = 0x${hex2(parsed)}`);
+				refreshDebugPanels(true);
+			}
+		});
+
+		function scrollRamTo(addr) {
+			const row = (addr & 0xFFF0) >> 4;
+			ramScroll.scrollTop = row * RAM_ROW_H;
+			renderRamViewport();
+		}
+
+		// Disassembly list rendering
+		function renderInstructions(pc) {
+			if (!player.wasm) return;
+			if (followPc) {
+				disasmAnchor = pc;
+			}
+			const rows = player.disassembleRange(disasmAnchor, 34);
+			let html = '';
+			for (const row of rows) {
+				const isPc = row.addr === pc;
+				html += `<div class="inst-row${isPc ? ' current-pc' : ''}">` +
+					`<span class="inst-bp${row.bp ? ' set' : ''}" data-bp-addr="${row.addr}" title="Toggle breakpoint at 0x${hex4(row.addr)}"></span>` +
+					`<span class="inst-addr">${hex4(row.addr)}</span>` +
+					`<span class="inst-text">${row.text}</span>` +
+					`</div>`;
+			}
+			instList.innerHTML = html;
+		}
+
+		instList.addEventListener('click', (e) => {
+			const bpEl = e.target.closest('.inst-bp');
+			if (!bpEl) return;
+			const addr = parseInt(bpEl.dataset.bpAddr, 10);
+			const next = !bpEl.classList.contains('set');
+			player.setBreakpoint(addr, next);
+			bpEl.classList.toggle('set', next);
+			addLog(`${next ? 'Set' : 'Cleared'} breakpoint at 0x${hex4(addr)}`);
+		});
+
+		// GPU tab rendering
+		function renderGpuTab(st) {
+			if (activeTab !== 'gpu') return;
+			const chk = (on) => `<span class="chk${on ? ' on' : ''}"></span>`;
+			const lcdc = st.lcdc;
+			const stat = st.stat;
+
+			gpuLcdcTable.innerHTML = [
+				['LCD', (lcdc & 0x80) !== 0, (lcdc & 0x80) ? 'ON' : 'OFF'],
+				['WINDOW MAP AREA', (lcdc & 0x40) !== 0, (lcdc & 0x40) ? '9C00' : '9800'],
+				['WINDOW ENABLE', (lcdc & 0x20) !== 0, (lcdc & 0x20) ? 'ON' : 'OFF'],
+				['TILE DATA AREA', (lcdc & 0x10) !== 0, (lcdc & 0x10) ? '8000' : '8800'],
+				['BG MAP AREA', (lcdc & 0x08) !== 0, (lcdc & 0x08) ? '9C00' : '9800'],
+				['OBJ SIZE', (lcdc & 0x04) !== 0, (lcdc & 0x04) ? '8x16' : '8x8'],
+				['OBJ ENABLE', (lcdc & 0x02) !== 0, (lcdc & 0x02) ? 'ON' : 'OFF'],
+				['BG ENABLE', (lcdc & 0x01) !== 0, (lcdc & 0x01) ? 'ON' : 'OFF'],
+			].map(([lbl, on, val]) => `<tr><td>${chk(on)}${lbl}</td><td>${val}</td></tr>`).join('');
+
+			gpuStatTable.innerHTML = [
+				['LYC == LY INT', (stat & 0x40) !== 0, (stat & 0x40) ? 'ON' : 'OFF'],
+				['OAM INT', (stat & 0x20) !== 0, (stat & 0x20) ? 'ON' : 'OFF'],
+				['VBLANK INT', (stat & 0x10) !== 0, (stat & 0x10) ? 'ON' : 'OFF'],
+				['HBLANK INT', (stat & 0x08) !== 0, (stat & 0x08) ? 'ON' : 'OFF'],
+				['LYC == LY', (stat & 0x04) !== 0, (stat & 0x04) ? 'TRUE' : 'FALSE'],
+			].map(([lbl, on, val]) => `<tr><td>${chk(on)}${lbl}</td><td>${val}</td></tr>`).join('') +
+				`<tr><td>GPU MODE</td><td>${stat & 3}</td></tr>` +
+				`<tr><td>GPU CLOCKS</td><td>${st.gpuClock}</td></tr>`;
+
+			gpuGenTable.innerHTML = [
+				['LY', hex2(st.ly)],
+				['LYC', hex2(st.lyc)],
+				['SCX', hex2(st.scx)],
+				['SCY', hex2(st.scy)],
+				['WX', hex2(st.wx)],
+				['WY', hex2(st.wy)],
+				['BGP', hex2(st.bgp)],
+				['OBP0', hex2(st.obp0)],
+				['OBP1', hex2(st.obp1)],
+			].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+		}
+
+		function renderCartridgeTab(st) {
+			if (activeTab !== 'cartridge') return;
+			if (!romMeta) {
+				cartInfo.innerHTML = `<div class="cart-k">STATUS</div><div class="cart-v">No cartridge loaded</div>`;
+				return;
+			}
+			const typeName = CART_TYPES[st.cartType] || 'UNKNOWN';
+			const rtcLine = st.hasRtc
+				? `<div class="cart-k">MBC3 RTC</div><div class="cart-v">Day ${st.rtcDays} · ${String(st.rtcHours).padStart(2, '0')}:${String(st.rtcMinutes).padStart(2, '0')}:${String(st.rtcSeconds).padStart(2, '0')}</div>`
+				: '';
+			cartInfo.innerHTML =
+				`<div class="cart-k">TITLE</div><div class="cart-v">${romMeta.title}</div>` +
+				`<div class="cart-k">TYPE</div><div class="cart-v">0x${hex2(st.cartType)} (${typeName})</div>` +
+				`<div class="cart-k">ROM SIZE</div><div class="cart-v">0x${st.romSize.toString(16).toUpperCase()} (${st.romSize / 1024} KB · ${st.numRomBanks} banks)</div>` +
+				`<div class="cart-k">RAM SIZE</div><div class="cart-v">0x${st.ramSize.toString(16).toUpperCase()} (${st.ramSize / 1024} KB)</div>` +
+				`<div class="cart-k">RAM ENABLED</div><div class="cart-v">${st.ramEnabled ? 'YES' : 'NO'}</div>` +
+				`<div class="cart-k">CURRENT BANKS</div><div class="cart-v">ROM ${hex4(st.romBank)} · RAM ${hex4(st.ramBank)}</div>` +
+				rtcLine;
+		}
+
+		function refreshDebugPanels(force = false) {
+			const now = performance.now();
+			if (!force && now - lastUiUpdate < 65) return; // ~15Hz UI refresh while running at 60fps
+			lastUiUpdate = now;
+
+			const st = player.getDebugState();
+			if (!st) return;
+
+			document.getElementById('reg-af').textContent = hex4(st.af);
+			document.getElementById('reg-bc').textContent = hex4(st.bc);
+			document.getElementById('reg-de').textContent = hex4(st.de);
+			document.getElementById('reg-hl').textContent = hex4(st.hl);
+			document.getElementById('reg-sp').textContent = hex4(st.sp);
+			document.getElementById('reg-pc').textContent = hex4(st.pc);
+			document.getElementById('reg-rom-bank').textContent = hex4(st.romBank);
+			document.getElementById('reg-ram-bank').textContent = hex4(st.ramBank);
+			document.getElementById('reg-div').textContent = hex2(st.div);
+			document.getElementById('reg-clock').textContent = hex4(st.timerClock);
+
+			document.getElementById('flag-z').classList.toggle('on', (st.af & 0x80) !== 0);
+			document.getElementById('flag-n').classList.toggle('on', (st.af & 0x40) !== 0);
+			document.getElementById('flag-h').classList.toggle('on', (st.af & 0x20) !== 0);
+			document.getElementById('flag-c').classList.toggle('on', (st.af & 0x10) !== 0);
+			document.getElementById('flag-ime').classList.toggle('on', st.ime);
+			document.getElementById('flag-halt').classList.toggle('on', st.halted);
+
+			screenHeader.classList.toggle('active', player.running);
+			renderInstructions(st.pc);
+
+			if (activeTab === 'ram') {
+				const snap = player.snapshotMemory();
+				if (snap) cachedMem.set(snap);
+				renderRamViewport();
+			} else if (activeTab === 'gpu') {
+				renderGpuTab(st);
+			} else if (activeTab === 'cartridge') {
+				renderCartridgeTab(st);
+			}
+		}
+
+		// Instantiate player
+		const player = new YolahBoyPlayer({
+			canvas,
+			tilesCanvas,
+			onStatus(info) {
+				if (info.ready && !romMeta) {
+					topStatus.textContent = 'Ready · Load a .gb ROM';
+					addLog('YolahBoy WASM core initialized.');
+					refreshDebugPanels(true);
+					return;
+				}
+				if (typeof info.fps === 'number') {
+					document.getElementById('reg-fps').textContent = info.fps.toFixed(2);
+					if (romMeta) {
+						topStatus.textContent = `${romMeta.title} · ${romMeta.cartTypeName} · ${info.fps.toFixed(1)} FPS`;
+					}
+				}
+			},
+			onRomLoaded(meta) {
+				romMeta = meta;
+				overlay.classList.add('hidden');
+				btnRun.disabled = false;
+				btnPause.disabled = false;
+				btnReset.disabled = false;
+				btnStep.disabled = false;
+				btnExportSav.disabled = !meta.hasBattery || meta.ramSize <= 0;
+				topStatus.textContent = `${meta.title} · ${meta.cartTypeName}`;
+				addLog(`Loaded "${meta.title}" (${meta.cartTypeName}, RAM: ${meta.ramSize / 1024} KB)`);
+				refreshDebugPanels(true);
+			},
+			onFrame() {
+				refreshDebugPanels(false);
+			},
+			onBreakpoint(pc) {
+				followPc = true;
+				addLog(`BREAKPOINT! 0x${hex4(pc)}`);
+				refreshDebugPanels(true);
+			},
+		});
+
+		await player.init();
+
+		// Tab switching
+		for (const btn of document.querySelectorAll('.tab-btn')) {
+			btn.addEventListener('click', () => {
+				activeTab = btn.dataset.tab;
+				for (const b of document.querySelectorAll('.tab-btn')) b.classList.toggle('active', b === btn);
+				for (const p of document.querySelectorAll('.tab-pane')) p.classList.toggle('active', p.id === `tab-${activeTab}`);
+				btn.blur();
+				refreshDebugPanels(true);
+			});
+		}
+
+		// Execution buttons
+		btnRun.addEventListener('click', () => {
+			if (!player.romLoaded) return;
+			followPc = true;
+			player.start();
+			addLog('RUN');
+			screenHeader.classList.add('active');
+			btnRun.blur();
+		});
+
+		btnPause.addEventListener('click', () => {
+			if (!player.romLoaded) return;
+			player.pause();
+			followPc = true;
+			addLog('PAUSE');
+			refreshDebugPanels(true);
+			btnPause.blur();
+		});
+
+		btnReset.addEventListener('click', () => {
+			if (!player.romLoaded) return;
+			player.reset();
+			followPc = true;
+			addLog('RESET');
+			refreshDebugPanels(true);
+			btnReset.blur();
+		});
+
+		btnStep.addEventListener('click', () => {
+			if (!player.romLoaded) return;
+			followPc = true;
+			player.stepInstruction();
+			refreshDebugPanels(true);
+			btnStep.blur();
+		});
+
+		btnClearBp.addEventListener('click', () => {
+			player.clearBreakpoints();
+			addLog('Cleared all breakpoints.');
+			refreshDebugPanels(true);
+			btnClearBp.blur();
+		});
+
+		btnGotoInst.addEventListener('click', () => {
+			const val = parseInt(gotoInstInput.value.trim(), 16);
+			if (!Number.isNaN(val)) {
+				followPc = false;
+				disasmAnchor = val & 0xFFFF;
+				refreshDebugPanels(true);
+			}
+			btnGotoInst.blur();
+		});
+
+		gotoInstInput.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter') {
+				btnGotoInst.click();
+				gotoInstInput.blur();
+			}
+		});
+
+		btnFollowPc.addEventListener('click', () => {
+			followPc = true;
+			refreshDebugPanels(true);
+			btnFollowPc.blur();
+		});
+
+		// RAM jump controls
+		btnRamGoto.addEventListener('click', () => {
+			const val = parseInt(ramGotoInput.value.trim(), 16);
+			if (!Number.isNaN(val)) scrollRamTo(val);
+			btnRamGoto.blur();
+		});
+		ramGotoInput.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter') {
+				btnRamGoto.click();
+				ramGotoInput.blur();
+			}
+		});
+		for (const b of document.querySelectorAll('.region-btn')) {
+			b.addEventListener('click', () => {
+				scrollRamTo(parseInt(b.dataset.ram, 16));
+				b.blur();
+			});
+		}
+
+		document.getElementById('btn-clear-log').addEventListener('click', (e) => {
+			logOutput.textContent = '';
+			e.currentTarget.blur();
+		});
+
+		// ROM & Bootrom & Save loading
+		async function handleRomFile(file) {
+			if (!file) return;
+			settingsRomName.textContent = file.name;
+			const buf = await file.arrayBuffer();
+			await player.loadRom(new Uint8Array(buf), true);
+		}
+
+		romInput.addEventListener('change', (e) => {
+			handleRomFile(e.target.files[0]);
+			romInput.blur();
+		});
+
+		dropZone.addEventListener('dragover', (e) => {
+			e.preventDefault();
+			dropZone.classList.add('dragover');
+		});
+		dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+		dropZone.addEventListener('drop', (e) => {
+			e.preventDefault();
+			dropZone.classList.remove('dragover');
+			handleRomFile(e.dataTransfer.files[0]);
+		});
+
+		bootromInput.addEventListener('change', async (e) => {
+			const file = e.target.files[0];
+			if (!file) return;
+			const buf = new Uint8Array(await file.arrayBuffer());
+			if (player.loadBootrom(buf)) {
+				settingsBootromName.textContent = file.name;
+				addLog(`Loaded bootrom "${file.name}" (press RESET to boot with it)`);
+			} else {
+				addLog('Invalid bootrom (expected 256-byte DMG bootrom).');
+			}
+			bootromInput.blur();
+		});
+
+		btnClearBootrom.addEventListener('click', () => {
+			player.clearBootrom();
+			settingsBootromName.textContent = 'Skipped (DMG defaults)';
+			addLog('Cleared bootrom.');
+			btnClearBootrom.blur();
+		});
+
+		paletteSelect.addEventListener('change', () => {
+			player.setPalette(paletteSelect.value);
+			paletteSelect.blur();
+		});
+
+		volumeSlider.addEventListener('input', () => {
+			const v = parseFloat(volumeSlider.value);
+			player.setVolume(v);
+			volumeLabel.textContent = `${Math.round(v * 100)}%`;
+		});
+		volumeSlider.addEventListener('pointerup', () => volumeSlider.blur());
+
+		btnMute.addEventListener('click', () => {
+			player.setMuted(!player.muted);
+			btnMute.textContent = player.muted ? 'Unmute' : 'Mute';
+			btnMute.blur();
+		});
+
+		btnExportSav.addEventListener('click', () => {
+			const data = player.exportSaveRam();
+			if (!data) return;
+			const blob = new Blob([data], { type: 'application/octet-stream' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = `${(romMeta?.title || 'yolahboy').toLowerCase()}.sav`;
+			a.click();
+			URL.revokeObjectURL(url);
+			btnExportSav.blur();
+		});
+
+		savInput.addEventListener('change', async (e) => {
+			const file = e.target.files[0];
+			if (!file) return;
+			const buf = new Uint8Array(await file.arrayBuffer());
+			if (player.importSaveRam(buf)) {
+				addLog(`Imported save RAM (${buf.length} bytes). Press RESET if needed.`);
+			} else {
+				addLog('Could not import .sav (load a battery ROM first).');
+			}
+			savInput.blur();
+		});
+
+		// On-screen controls + live keyboard press highlighting
+		const btnMap = new Map();
+		for (const btn of document.querySelectorAll('[data-btn]')) {
+			const name = btn.dataset.btn;
+			btnMap.set(name, btn);
+			btn.addEventListener('pointerdown', (e) => {
+				e.preventDefault();
+				btn.setPointerCapture(e.pointerId);
+				btn.classList.add('pressed');
+				player.setButton(name, true, 'pointer');
+			});
+			const release = () => {
+				btn.classList.remove('pressed');
+				player.setButton(name, false, 'pointer');
+			};
+			btn.addEventListener('pointerup', release);
+			btn.addEventListener('pointercancel', release);
+		}
+
+		const keyToBtn = {
+			ArrowUp: 'up', KeyW: 'up',
+			ArrowDown: 'down', KeyS: 'down',
+			ArrowLeft: 'left', KeyA: 'left',
+			ArrowRight: 'right', KeyD: 'right',
+			KeyZ: 'a', KeyJ: 'a',
+			KeyX: 'b', KeyK: 'b',
+			Enter: 'start', KeyI: 'start',
+			ShiftLeft: 'select', ShiftRight: 'select', KeyU: 'select',
+		};
+		window.addEventListener('keydown', (e) => {
+			const name = keyToBtn[e.code];
+			if (name && btnMap.has(name)) btnMap.get(name).classList.add('pressed');
+		});
+		window.addEventListener('keyup', (e) => {
+			const name = keyToBtn[e.code];
+			if (name && btnMap.has(name)) btnMap.get(name).classList.remove('pressed');
+		});
+	</script>
+</body>
+</html>
